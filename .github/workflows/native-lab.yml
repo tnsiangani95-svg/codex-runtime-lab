@@ -89,8 +89,21 @@ jobs:
           unset OPENAI_API_KEY CODEX_ACCESS_TOKEN OPENAI_ACCESS_TOKEN CHATGPT_TOKEN
           cd "$RUNNER_TEMP/codex/codex-rs"
           cargo test --locked -p codex-core --test all u50_fixture:: -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/u50-test.log"
-          grep -Fx U50_EXECUTED_CASE_AUTO_DENIAL "$RUNNER_TEMP/u50-test.log"
-          grep -Fx U50_EXECUTED_CASE_PER_TOOL_APPROVE "$RUNNER_TEMP/u50-test.log"
+          grep -E '^test suite::u50_fixture::auto_denial \.\.\. U50_EXECUTED_CASE_AUTO_DENIAL
+          echo 'SYNTHETIC_NATIVE_TESTS_PASS_NOT_PROMOTED'
+      - name: Boundary of evidence
+        if: always()
+        run: |
+          echo 'No Mac execution, no real provider, no real AutoArchi tools, no durable resume proof, no CLI integration proof.'
+ "$RUNNER_TEMP/u50-test.log"
+          grep -E '^test suite::u50_fixture::per_tool_approve \.\.\. U50_EXECUTED_CASE_PER_TOOL_APPROVE
+          echo 'SYNTHETIC_NATIVE_TESTS_PASS_NOT_PROMOTED'
+      - name: Boundary of evidence
+        if: always()
+        run: |
+          echo 'No Mac execution, no real provider, no real AutoArchi tools, no durable resume proof, no CLI integration proof.'
+ "$RUNNER_TEMP/u50-test.log"
+          grep -E '^test result: ok\. 2 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/u50-test.log"
           echo 'SYNTHETIC_NATIVE_TESTS_PASS_NOT_PROMOTED'
       - name: Boundary of evidence
         if: always()
