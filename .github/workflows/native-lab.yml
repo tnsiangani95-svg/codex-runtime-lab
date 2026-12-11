@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   native:
-    # Do not consume private-repository allowance or use a paid larger runner.
+    # Standard public runner, no real provider credentials.
     if: github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -22,14 +22,15 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_BUILD_JOBS: '2'
       RUST_BACKTRACE: '1'
-      RUST_MIN_STACK: '8388608' # Match upstream native test CI (8 MiB)
+      RUST_MIN_STACK: '8388608'
+      CODEX_HOST_TOOL_CEILING: 'mcp__autolab/tool_1,mcp__autolab/tool_2,mcp__autolab/tool_3,mcp__autolab/tool_4,mcp__autolab/tool_5,mcp__autolab/tool_6'
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
       - name: Verify laboratory manifest
         run: sha256sum --check SHA256SUMS.txt
-      - name: Fetch and verify public upstream sources
+      - name: Fetch and verify public upstream sources and apply U55
         shell: bash
         run: |
           set -euo pipefail
@@ -39,13 +40,8 @@ jobs:
           git -C "$RUNNER_TEMP/codex" checkout --detach FETCH_HEAD
           cd "$RUNNER_TEMP/codex"
           test "$(git rev-parse HEAD)" = 3d86e43b075adeba2193ec5c22ac92f55afd82e6
-          test "$(git hash-object codex-rs/core/tests/suite/managed_threads_tests.rs)" = 288ffce8c419fed9b0e22faef03e1191ba2152b8
-          test "$(git hash-object codex-rs/core/tests/suite/mcp_tool_exposure.rs)" = 6b55988fd44d67437c133c2b80a917d7aa6409bd
-          test "$(git hash-object codex-rs/core/tests/suite/model_runtime_selectors.rs)" = 8034cde9be4cd5c4e0ddb1f539c4c6ca8b96c4bd
-          test "$(git hash-object codex-rs/core/tests/suite/mod.rs)" = 8403ded4a5ea02a71119de629e89484ab3a83ed8
-          cp "$GITHUB_WORKSPACE/u50_fixture.rs" codex-rs/core/tests/suite/u50_fixture.rs
-          printf '\nmod u50_fixture;\n' >> codex-rs/core/tests/suite/mod.rs
-          sha256sum codex-rs/core/tests/suite/u50_fixture.rs
+          python3 "$GITHUB_WORKSPACE/u55_apply.py" "$RUNNER_TEMP/codex" "$GITHUB_WORKSPACE/u55_cli.rs"
+          git diff --stat
           df -h .
       - name: Prepare Rust on disposable standard runner
         shell: bash
@@ -82,18 +78,17 @@ jobs:
           print("EXTERNAL_DEPENDENCY_PINS_UNCHANGED", len(before))
           PYLOCK
           sha256sum "$RUNNER_TEMP/Cargo.lock.upstream" Cargo.lock
-      - name: Compile real runtime and exercise combined synthetic fixture
+      - name: Exercise patched native CLI startup and cold resume
         shell: bash
         run: |
           set -euo pipefail
-          unset OPENAI_API_KEY CODEX_ACCESS_TOKEN OPENAI_ACCESS_TOKEN CHATGPT_TOKEN
+          unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN OPENAI_ACCESS_TOKEN CHATGPT_TOKEN
           cd "$RUNNER_TEMP/codex/codex-rs"
-          cargo test --locked -p codex-core --test all u50_fixture:: -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/u50-test.log"
-          grep -Fx 'test suite::u50_fixture::auto_denial ... U50_EXECUTED_CASE_AUTO_DENIAL' "$RUNNER_TEMP/u50-test.log"
-          grep -Fx 'test suite::u50_fixture::per_tool_approve ... U50_EXECUTED_CASE_PER_TOOL_APPROVE' "$RUNNER_TEMP/u50-test.log"
-          grep -F 'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/u50-test.log"
-          echo 'SYNTHETIC_NATIVE_TESTS_PASS_NOT_PROMOTED'
+          cargo test --locked -p codex-exec --test all u55_cli:: -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/u55-test.log"
+          grep -Fx 'test suite::u55_cli::ceiling_through_exec_and_cold_resume ... U55_CLI_START_COLD_RESUME_PASS' "$RUNNER_TEMP/u55-test.log"
+          grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/u55-test.log"
+          echo 'SYNTHETIC_CLI_BRIDGE_PASS_NOT_PROMOTED'
       - name: Boundary of evidence
         if: always()
         run: |
-          echo 'No Mac execution, no real provider, no real AutoArchi tools, no durable resume proof, no CLI integration proof.'
+          echo 'Dedicated synthetic CLI path only. No Mac execution, no real provider, no real AutoArchi tools, no Brian Core admission or skill mastery.'
