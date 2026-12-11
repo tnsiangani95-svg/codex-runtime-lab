@@ -47,6 +47,27 @@ fn assert_advertised(body: &Value) {
     assert!(responses::namespace_child_tool(body, NAMESPACE, TOOLS[6]).is_none());
 }
 
+// U56: retain synthetic diagnostic evidence before any assertion can abort.
+fn report_run(label: &str, output: &std::process::Output, calls: &Arc<Mutex<Vec<String>>>) {
+    eprintln!("U56 {label}: exit={:?} stdout_bytes={} stderr_bytes={} witness_calls={:?}",
+        output.status.code(), output.stdout.len(), output.stderr.len(), calls.lock().unwrap());
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        match serde_json::from_str::<Value>(line) {
+            Ok(v) => {
+                let kind = v["type"].as_str().unwrap_or("unknown");
+                if matches!(kind, "error" | "turn.failed") {
+                    let diagnostic: String = v.to_string().chars().take(8192).collect();
+                    eprintln!("U56 {label} native_error={diagnostic}");
+                } else {
+                    eprintln!("U56 {label} event={kind} item_type={} tool={} status={}",
+                        v["item"]["type"], v["item"]["tool"], v["item"]["status"]);
+                }
+            }
+            Err(err) => eprintln!("U56 {label} invalid JSONL: {err}"),
+        }
+    }
+}
+
 fn inspect_events(raw: &[u8]) -> Result<String> {
     let events: Vec<Value> = std::str::from_utf8(raw)?.lines().map(serde_json::from_str).collect::<std::result::Result<_, _>>()?;
     let starts: Vec<_> = events.iter().filter(|v| v["type"] == "thread.started").collect();
@@ -120,10 +141,18 @@ approval_mode = "approve"
     }
     let scripted = responses::mount_sse_sequence(&provider, sequence).await;
     let first = test.cmd_with_server(&provider).args(["--skip-git-repo-check", "--json", "synthetic start"]).output()?;
+    report_run("startup", &first, &calls);
+    for (index, request) in scripted.requests().iter().enumerate() {
+        eprintln!("U56 startup request {index} tools={}", request.body_json()["tools"]);
+    }
     assert!(first.status.success(), "first exec failed: {:?}", first);
     let thread_id = inspect_events(&first.stdout)?;
     assert_eq!(*calls.lock().unwrap(), vec!["tool_1".to_string()]);
     let second = test.cmd_with_server(&provider).args(["--skip-git-repo-check", "--json", "synthetic resume", "resume", "--last"]).output()?;
+    report_run("resume", &second, &calls);
+    for (index, request) in scripted.requests().iter().enumerate() {
+        eprintln!("U56 resume request {index} tools={}", request.body_json()["tools"]);
+    }
     assert!(second.status.success(), "cold resume failed: {:?}", second);
     assert_eq!(inspect_events(&second.stdout)?, thread_id, "resume switched thread");
     assert_eq!(*calls.lock().unwrap(), vec!["tool_1".to_string(), "tool_1".to_string()]);

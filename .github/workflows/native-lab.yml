@@ -85,7 +85,8 @@ jobs:
           unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN OPENAI_ACCESS_TOKEN CHATGPT_TOKEN
           cd "$RUNNER_TEMP/codex/codex-rs"
           cargo test --locked -p codex-exec --test all u55_cli:: -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/u55-test.log"
-          grep -Fx 'test suite::u55_cli::ceiling_through_exec_and_cold_resume ... U55_CLI_START_COLD_RESUME_PASS' "$RUNNER_TEMP/u55-test.log"
+          # U56 diagnostics may precede the sentinel, leaving it on its own line.
+          grep -Fx -e 'U55_CLI_START_COLD_RESUME_PASS' -e 'test suite::u55_cli::ceiling_through_exec_and_cold_resume ... U55_CLI_START_COLD_RESUME_PASS' "$RUNNER_TEMP/u55-test.log"
           grep -F 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/u55-test.log"
           echo 'SYNTHETIC_CLI_BRIDGE_PASS_NOT_PROMOTED'
       - name: Boundary of evidence
