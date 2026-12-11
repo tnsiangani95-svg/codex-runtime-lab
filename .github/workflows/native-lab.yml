@@ -51,11 +51,36 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libclang-dev clang cmake protobuf-compiler libdbus-1-dev
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libclang-dev clang cmake protobuf-compiler libdbus-1-dev libcap-dev libasound2-dev bubblewrap
           rustup toolchain install 1.99.1 --profile minimal --component rust-src --no-self-update
           cd "$RUNNER_TEMP/codex/codex-rs"
           rustc --version
           cargo --version
+      - name: Diagnose lockfile and preserve external dependency pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/codex/codex-rs"
+          cp Cargo.lock "$RUNNER_TEMP/Cargo.lock.upstream"
+          trap 'git diff -- Cargo.lock' EXIT
+          cargo metadata --format-version 1 --filter-platform x86_64-unknown-linux-gnu > "$RUNNER_TEMP/cargo-metadata.json"
+          python3 - "$RUNNER_TEMP/Cargo.lock.upstream" Cargo.lock <<'PYLOCK'
+          import sys, tomllib
+          def pins(path):
+              with open(path, "rb") as f:
+                  lock = tomllib.load(f)
+              return {(p["name"], p["version"], p["source"], p.get("checksum", ""))
+                      for p in lock["package"] if "source" in p}
+          before, after = map(pins, sys.argv[1:])
+          for p in sorted(before - after):
+              print("REMOVED_EXTERNAL_PIN", *p)
+          for p in sorted(after - before):
+              print("ADDED_EXTERNAL_PIN", *p)
+          if before != after:
+              sys.exit("STOP: external dependency pins changed; manual review required")
+          print("EXTERNAL_DEPENDENCY_PINS_UNCHANGED", len(before))
+          PYLOCK
+          sha256sum "$RUNNER_TEMP/Cargo.lock.upstream" Cargo.lock
       - name: Compile real runtime and exercise combined synthetic fixture
         shell: bash
         run: |
