@@ -78,7 +78,7 @@ jobs:
           print("EXTERNAL_DEPENDENCY_PINS_UNCHANGED", len(before))
           PYLOCK
           sha256sum "$RUNNER_TEMP/Cargo.lock.upstream" Cargo.lock
-      - name: Exercise patched native CLI startup and cold resume
+      - name: Exercise patched native CLI startup and cold resume (U57 HTTP fixture)
         shell: bash
         run: |
           set -euo pipefail

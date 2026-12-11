@@ -105,6 +105,7 @@ async fn ceiling_through_exec_and_cold_resume() -> Result<()> {
     std::fs::write(&catalog_file, serde_json::to_vec(&catalog)?)?;
     let config = format!(r#"
 model = "gpt-5.5"
+model_provider = "autolab_http"
 model_catalog_json = {}
 approval_policy = "never"
 approvals_reviewer = "user"
@@ -113,6 +114,12 @@ sandbox_mode = "read-only"
 code_mode = false
 code_mode_host = false
 code_mode_only_strict_3p_tools = false
+[model_providers.autolab_http]
+name = "Synthetic HTTP SSE"
+base_url = "{}/v1"
+wire_api = "responses"
+supports_websockets = false
+requires_openai_auth = false
 [mcp_servers.autolab]
 url = "{}/mcp"
 required = true
@@ -123,7 +130,7 @@ default_tools_approval_mode = "auto"
 approval_mode = "approve"
 [mcp_servers.autolab.tools.tool_7]
 approval_mode = "approve"
-"#, serde_json::to_string(&catalog_file)?, mcp.uri());
+"#, serde_json::to_string(&catalog_file)?, provider.uri(), mcp.uri());
     std::fs::write(test.home_path().join("config.toml"), config)?;
     let mut sequence = Vec::new();
     for turn in 1..=2 {
@@ -140,7 +147,7 @@ approval_mode = "approve"
         sequence.push(responses::sse(vec![responses::ev_response_created(&final_id), responses::ev_assistant_message(&final_id, "synthetic done"), responses::ev_completed(&final_id)]));
     }
     let scripted = responses::mount_sse_sequence(&provider, sequence).await;
-    let first = test.cmd_with_server(&provider).args(["--skip-git-repo-check", "--json", "synthetic start"]).output()?;
+    let first = test.cmd().args(["--skip-git-repo-check", "--json", "synthetic start"]).output()?;
     report_run("startup", &first, &calls);
     for (index, request) in scripted.requests().iter().enumerate() {
         eprintln!("U56 startup request {index} tools={}", request.body_json()["tools"]);
@@ -148,7 +155,7 @@ approval_mode = "approve"
     assert!(first.status.success(), "first exec failed: {:?}", first);
     let thread_id = inspect_events(&first.stdout)?;
     assert_eq!(*calls.lock().unwrap(), vec!["tool_1".to_string()]);
-    let second = test.cmd_with_server(&provider).args(["--skip-git-repo-check", "--json", "synthetic resume", "resume", "--last"]).output()?;
+    let second = test.cmd().args(["--skip-git-repo-check", "--json", "synthetic resume", "resume", "--last"]).output()?;
     report_run("resume", &second, &calls);
     for (index, request) in scripted.requests().iter().enumerate() {
         eprintln!("U56 resume request {index} tools={}", request.body_json()["tools"]);
