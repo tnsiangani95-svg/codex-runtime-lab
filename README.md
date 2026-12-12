@@ -16,3 +16,6 @@ Upstream references:
 - https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/tests/suite/mcp_sandbox_tests.rs
 - https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/tests/suite/mcp_tool_exposure.rs
 - https://github.com/openai/codex/blob/rust-v0.172.0/codex-rs/core/tests/suite/model_runtime_selectors.rs
+
+## U58 — replay of the C-31 worker configuration (stock binary)
+`u58_cli.rs` and `.github/workflows/u58-c31-config.yml` replay, on the **unpatched** `codex-exec` of `rust-v0.172.0`, the exact override list that the private worker passed to Codex in the C-31 session (generated from its contract, not retyped). Only two lines differ, because there is no ChatGPT login and no real provider: `forced_login_method` is dropped and `model_provider` points to a scripted local provider. Every catalog model is set to `code_mode_only`, as the fail-closed warning seen in U61 and C-31 implies. Two cases: model unset (as in C-31) and model pinned (`gpt-5.5`, as in U57). Each asserts that the seven MCP tools are declared directly to the model and that one native `lire_methode` call is executed and completed. Warnings and declared tools are printed before any assertion. Synthetic MCP server, no real model, no project data; a pass is not a promotion and does not prove behaviour of the real provider or account.
