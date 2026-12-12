@@ -1,0 +1,98 @@
+name: U59 agents off replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [lab/u59-agents-off]
+    paths: ['.github/workflows/u59-c31-config.yml', 'u59_cli.rs']
+permissions:
+  contents: read
+concurrency:
+  group: u59-c31-config
+  cancel-in-progress: false
+jobs:
+  native:
+    # Standard public runner, no real provider credentials.
+    if: github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_BUILD_JOBS: '2'
+      RUST_BACKTRACE: '1'
+      RUST_MIN_STACK: '8388608'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Verify laboratory manifest
+        run: sha256sum --check SHA256SUMS.txt
+      - name: Fetch and verify public upstream sources and add U59 test only (stock codex-exec, no core patch)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/codex"
+          git -C "$RUNNER_TEMP/codex" remote add origin https://github.com/openai/codex.git
+          git -C "$RUNNER_TEMP/codex" fetch --depth 1 origin refs/tags/rust-v0.172.0
+          git -C "$RUNNER_TEMP/codex" checkout --detach FETCH_HEAD
+          cd "$RUNNER_TEMP/codex"
+          test "$(git rev-parse HEAD)" = 3d86e43b075adeba2193ec5c22ac92f55afd82e6
+          test "$(git hash-object codex-rs/exec/tests/suite/mod.rs)" = 29ea858da5eba84b501f646841ff2ebb5159278e
+          test "$(git hash-object codex-rs/models-manager/models.json)" = 56e0f43cb66259e3b8d5a59d8ff12f41e1c8be06
+          test ! -e codex-rs/exec/tests/suite/u59_cli.rs
+          cp "$GITHUB_WORKSPACE/u59_cli.rs" codex-rs/exec/tests/suite/u59_cli.rs
+          printf '\nmod u59_cli;\n' >> codex-rs/exec/tests/suite/mod.rs
+          git status --short
+          df -h .
+      - name: Prepare Rust on disposable standard runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libclang-dev clang cmake protobuf-compiler libdbus-1-dev libcap-dev libasound2-dev bubblewrap
+          rustup toolchain install 1.99.1 --profile minimal --component rust-src --no-self-update
+          cd "$RUNNER_TEMP/codex/codex-rs"
+          rustc --version
+          cargo --version
+      - name: Diagnose lockfile and preserve external dependency pins
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/codex/codex-rs"
+          cp Cargo.lock "$RUNNER_TEMP/Cargo.lock.upstream"
+          trap 'git diff -- Cargo.lock' EXIT
+          cargo metadata --format-version 1 --filter-platform x86_64-unknown-linux-gnu > "$RUNNER_TEMP/cargo-metadata.json"
+          python3 - "$RUNNER_TEMP/Cargo.lock.upstream" Cargo.lock <<'PYLOCK'
+          import sys, tomllib
+          def pins(path):
+              with open(path, "rb") as f:
+                  lock = tomllib.load(f)
+              return {(p["name"], p["version"], p["source"], p.get("checksum", ""))
+                      for p in lock["package"] if "source" in p}
+          before, after = map(pins, sys.argv[1:])
+          for p in sorted(before - after):
+              print("REMOVED_EXTERNAL_PIN", *p)
+          for p in sorted(after - before):
+              print("ADDED_EXTERNAL_PIN", *p)
+          if before != after:
+              sys.exit("STOP: external dependency pins changed; manual review required")
+          print("EXTERNAL_DEPENDENCY_PINS_UNCHANGED", len(before))
+          PYLOCK
+          sha256sum "$RUNNER_TEMP/Cargo.lock.upstream" Cargo.lock
+      - name: Replay U58 with agents.enabled=false (U59, scripted provider, synthetic MCP)
+        shell: bash
+        run: |
+          set -euo pipefail
+          unset OPENAI_API_KEY CODEX_API_KEY CODEX_ACCESS_TOKEN OPENAI_ACCESS_TOKEN CHATGPT_TOKEN
+          cd "$RUNNER_TEMP/codex/codex-rs"
+          cargo test --locked -p codex-exec --test all u59_cli:: -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/u59-test.log"
+          grep -F 'U59_C31_CONFIG_MODEL_UNSET_PASS' "$RUNNER_TEMP/u59-test.log"
+          grep -F 'U59_C31_CONFIG_MODEL_PINNED_PASS' "$RUNNER_TEMP/u59-test.log"
+          grep -F 'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/u59-test.log"
+          echo 'SYNTHETIC_U59_AGENTS_OFF_REPLAY_PASS_NOT_PROMOTED'
+      - name: Boundary of evidence
+        if: always()
+        run: |
+          echo 'Stock codex-exec 0.172.0, scripted provider, synthetic MCP server. No Mac, no real model, no real AutoArchi tools, no Brian admission or skill mastery.'
