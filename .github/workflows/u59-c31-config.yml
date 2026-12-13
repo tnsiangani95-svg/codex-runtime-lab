@@ -89,8 +89,9 @@ jobs:
           cd "$RUNNER_TEMP/codex/codex-rs"
           cargo test --locked -p codex-exec --test all u59_cli:: -- --nocapture --test-threads=1 2>&1 | tee "$RUNNER_TEMP/u59-test.log"
           grep -F 'U59_C31_CONFIG_MODEL_UNSET_PASS' "$RUNNER_TEMP/u59-test.log"
+          grep -F 'U59_C31_CONFIG_MODEL_UNSET_LITE_PASS' "$RUNNER_TEMP/u59-test.log"
           grep -F 'U59_C31_CONFIG_MODEL_PINNED_PASS' "$RUNNER_TEMP/u59-test.log"
-          grep -F 'test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/u59-test.log"
+          grep -F 'test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured;' "$RUNNER_TEMP/u59-test.log"
           echo 'SYNTHETIC_U59_AGENTS_OFF_REPLAY_PASS_NOT_PROMOTED'
       - name: Boundary of evidence
         if: always()
